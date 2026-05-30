@@ -156,6 +156,26 @@ def simulate(db_path: Path, expenses: tuple, incomes: tuple, months: int, json_o
                 "is_new": is_new
             })
     
+    # Save modifications to scenario state
+    state = _load_state()
+    for exp in new_expenses:
+        state.add_modification(CashFlowModification(
+            name=exp["name"],
+            category=exp["category"],
+            monthly_amount=exp["monthly_amount"],
+            direction="expense",
+            is_new=exp["is_new"]
+        ))
+    for inc in new_incomes:
+        state.add_modification(CashFlowModification(
+            name=inc["name"],
+            category=inc["category"],
+            monthly_amount=inc["monthly_amount"],
+            direction="income",
+            is_new=inc["is_new"]
+        ))
+    _save_state(state)
+    
     result = simulate_cash_flow_shock.invoke({
         "new_recurring_expenses": new_expenses,
         "new_recurring_income": new_incomes,
@@ -299,9 +319,13 @@ def agent(query: str, db_path: Path, local_mode: bool):
 
 
 @cli.command()
-def scenario():
-    """Show current scenario state and active modifications."""
+@click.option("--db", "db_path", type=click.Path(path_type=Path), default=None)
+@click.option("--months", "months", type=int, default=6, help="Number of months for baseline calculation (default: 6)")
+def scenario(db_path: Path, months: int):
+    """Show current scenario state with projected financial picture and category breakdowns."""
     state = _load_state()
+    
+    db = _init_db(db_path)
     
     click.echo(f"Current Scenario: {state.name}")
     click.echo(f"Active Modifications: {len(state.modifications)}")
@@ -313,8 +337,55 @@ def scenario():
     else:
         click.echo("  No active modifications.")
     
+    # Run simulation to show projected financial picture
+    if state.modifications:
+        click.echo("")
+        sim = SimulationEngine(db)
+        result = sim.calculate_scenario(state.modifications, baseline_months=months)
+        
+        click.echo(f"Projected Financial Picture ({months}-month baseline):")
+        click.echo(f"  Monthly Income:        ${result['projected']['total_income']:,.2f}")
+        click.echo(f"  Monthly Expenses:      ${result['projected']['total_expenses']:,.2f}")
+        click.echo(f"    - Fixed:             ${result['projected'].get('total_fixed', 0):,.2f}")
+        click.echo(f"    - Discretionary:     ${result['projected'].get('total_discretionary_expenses', 0):,.2f}")
+        click.echo(f"    - Excluded:          ${result['projected'].get('excluded_expenses', 0):,.2f} (credit card payments, transfers)")
+        click.echo(f"  Free Cash Flow:        ${result['projected']['discretionary']:,.2f}")
+        
+        if result['impact']['discretionary_change'] != 0:
+            change_sign = "+" if result['impact']['discretionary_change'] > 0 else ""
+            click.echo(f"  vs Baseline:           {change_sign}${result['impact']['discretionary_change']:,.2f}")
+        
+        # Show projected category breakdowns
+        breakdown = result.get('category_breakdown', {})
+        if breakdown:
+            click.echo("")
+            click.echo("Top Categories (with modifications applied):")
+            
+            income_cats = [(k, v) for k, v in breakdown.items() if v['direction'] == 'income']
+            fixed_cats = [(k, v) for k, v in breakdown.items() if v['direction'] == 'expense' and v['classification'] == 'fixed']
+            disc_cats = [(k, v) for k, v in breakdown.items() if v['direction'] == 'expense' and v['classification'] not in ('fixed', 'excluded')]
+            
+            if income_cats:
+                income_cats = sorted(income_cats, key=lambda x: x[1]['amount'], reverse=True)[:3]
+                click.echo("  Income:")
+                for cat, data in income_cats:
+                    click.echo(f"    - {cat}: ${data['amount']:,.2f}")
+            
+            if fixed_cats:
+                fixed_cats = sorted(fixed_cats, key=lambda x: x[1]['amount'], reverse=True)[:3]
+                click.echo("  Fixed Expenses:")
+                for cat, data in fixed_cats:
+                    click.echo(f"    - {cat}: ${data['amount']:,.2f}")
+            
+            if disc_cats:
+                disc_cats = sorted(disc_cats, key=lambda x: x[1]['amount'], reverse=True)[:3]
+                click.echo("  Discretionary Expenses:")
+                for cat, data in disc_cats:
+                    click.echo(f"    - {cat}: ${data['amount']:,.2f}")
+    
     if state.history:
-        click.echo(f"\nHistory ({len(state.history)} action(s)):")
+        click.echo("")
+        click.echo(f"History ({len(state.history)} action(s)):")
         for entry in state.history[-5:]:
             action = entry.get("action", "unknown")
             if action == "add":

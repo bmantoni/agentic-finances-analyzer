@@ -112,7 +112,9 @@ class SimulationEngine:
                 "total_income": projected_income,
                 "total_expenses": projected_expenses,
                 "discretionary": projected_discretionary,
-                "excluded_expenses": projected_summary["excluded_expenses"]
+                "excluded_expenses": projected_summary["excluded_expenses"],
+                "total_fixed": projected_summary["total_fixed"],
+                "total_discretionary_expenses": projected_summary["total_discretionary_expenses"]
             },
             "impact": {
                 "income_change": new_income,
