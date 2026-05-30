@@ -7,6 +7,7 @@ Target Builder Environment: Kimi for Coding / Multi-Agent Frameworks
 2. system-architecture.md
 3. functional-requirements.md
 4. testing-strategy.md
+5. implementation-plan.md
 
 ## Executive Summary & Objective
 The objective of this project is to build an AI-powered financial advisory application that leverages historical transaction logs exported from Monarch Money to answer abstract, forward-looking "what-if" financial scenarios (e.g., real estate purchases, career transitions, lifestyle cost modifications).
