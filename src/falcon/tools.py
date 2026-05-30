@@ -65,7 +65,8 @@ def get_historical_baseline(months_back: int = 3) -> dict:
 @tool
 def simulate_cash_flow_shock(
     new_recurring_expenses: Optional[list] = None,
-    new_recurring_income: Optional[list] = None
+    new_recurring_income: Optional[list] = None,
+    months_back: int = 6
 ) -> dict:
     """
     Performs pure arithmetic mapping of added future variables against the
@@ -74,6 +75,7 @@ def simulate_cash_flow_shock(
     Args:
         new_recurring_expenses: List of expense dicts with keys 'name', 'category', 'monthly_amount', 'is_new'
         new_recurring_income: List of income dicts with keys 'name', 'category', 'monthly_amount', 'is_new'
+        months_back: Number of months to look back for baseline calculation (default: 6)
     
     Returns:
         Dictionary with baseline and projected cash flow, impact analysis, and warnings.
@@ -103,14 +105,16 @@ def simulate_cash_flow_shock(
         ))
     
     sim = SimulationEngine(db)
-    result = sim.calculate_scenario(modifications)
+    result = sim.calculate_scenario(modifications, baseline_months=months_back)
     
     return {
         "baseline_free_cash_flow": result["baseline"]["discretionary"],
         "adjusted_free_cash_flow": result["projected"]["discretionary"],
         "net_leftover_liquid_margin": result["projected"]["discretionary"],
-        "new_monthly_income": result["projected"]["total_income"],
-        "new_monthly_expenses": result["projected"]["total_expenses"],
+        "baseline_monthly_income": result["baseline"]["total_income"],
+        "baseline_monthly_expenses": result["baseline"]["total_expenses"],
+        "projected_monthly_income": result["projected"]["total_income"],
+        "projected_monthly_expenses": result["projected"]["total_expenses"],
         "income_changes": result["impact"]["income_change"],
         "expense_changes": result["impact"]["expense_change"],
         "net_change": result["impact"]["discretionary_change"],

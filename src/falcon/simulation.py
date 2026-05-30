@@ -89,10 +89,11 @@ class SimulationEngine:
                 "is_new": mod.is_new
             })
         
-        # Calculate new totals
-        projected_income = sum(v["amount"] for v in projected.values() if v["direction"] == "income")
-        projected_expenses = abs(sum(v["amount"] for v in projected.values() if v["direction"] == "expense"))
-        projected_discretionary = projected_income - projected_expenses
+        # Calculate new totals using same exclusion logic as baseline
+        projected_summary = self._compute_summary(projected)
+        projected_income = projected_summary["total_income"]
+        projected_expenses = projected_summary["total_expenses"]
+        projected_discretionary = projected_summary["discretionary"]
         
         # Include category breakdown for synthesis trade-offs
         category_breakdown = {
@@ -101,7 +102,7 @@ class SimulationEngine:
                 "direction": v["direction"],
                 "classification": v.get("classification", "discretionary")
             }
-            for k, v in baselines.items()
+            for k, v in projected.items()
         }
         
         return {
@@ -110,7 +111,8 @@ class SimulationEngine:
             "projected": {
                 "total_income": projected_income,
                 "total_expenses": projected_expenses,
-                "discretionary": projected_discretionary
+                "discretionary": projected_discretionary,
+                "excluded_expenses": projected_summary["excluded_expenses"]
             },
             "impact": {
                 "income_change": new_income,
@@ -145,7 +147,7 @@ class SimulationEngine:
     
     def _compute_summary(self, baselines: Dict) -> Dict:
         """Compute summary from baselines dictionary."""
-        income = sum(v["amount"] for v in baselines.values() if v["direction"] == "income")
+        income = sum(v["amount"] for v in baselines.values() if v["direction"] == "income" and v.get("classification") != "excluded")
         expenses = {k: v for k, v in baselines.items() if v["direction"] == "expense"}
         
         # Exclude transfer/payment categories (e.g., credit card payments, transfers)

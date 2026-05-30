@@ -251,6 +251,135 @@ class TestSimulation:
         # Discretionary = 5000 - 2900 = 2100
         assert result["projected"]["discretionary"] == 2100.00
         assert result["impact"]["expense_change"] == 500.00
+    
+    def test_excluded_categories_not_in_totals(self, test_db):
+        """Test that excluded categories (transfers, credit card payments) are excluded from both baseline and projected totals."""
+        base_date = datetime(2026, 1, 1)
+        data = []
+        
+        # Income: $5000/month paychecks
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": 5000.00,
+                "category": "Paychecks",
+                "merchant": "Employer",
+            })
+        
+        # Regular expense
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": -1000.00,
+                "category": "Rent",
+                "merchant": "Landlord",
+            })
+        
+        # Excluded: Credit Card Payment (should not count as expense)
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": -2000.00,
+                "category": "Credit Card Payment",
+                "merchant": "Bank",
+            })
+        
+        # Excluded: Transfer (should not count as expense)
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": -3000.00,
+                "category": "Transfer",
+                "merchant": "Bank",
+            })
+        
+        df = pd.DataFrame(data)
+        df["year"] = df["date"].dt.year
+        df["month"] = df["date"].dt.month
+        df["year_month"] = df["date"].dt.to_period("M")
+        df["direction"] = df["amount"].apply(lambda x: "income" if x > 0 else "expense")
+        
+        test_db.ingest_transactions(df)
+        calc = CalculationEngine(test_db)
+        calc.save_baselines(months=6)
+        
+        sim = SimulationEngine(test_db)
+        result = sim.calculate_scenario([])
+        
+        # Baseline should be: 5000 income - 1000 rent = 4000 discretionary
+        # Credit Card Payment and Transfer should be excluded
+        assert result["baseline"]["total_income"] == 5000.00
+        assert result["baseline"]["total_expenses"] == 1000.00
+        assert result["baseline"]["discretionary"] == 4000.00
+        assert result["baseline"]["excluded_expenses"] == 5000.00  # 2000 + 3000
+        
+        # Projected should match baseline (no modifications)
+        assert result["projected"]["total_income"] == 5000.00
+        assert result["projected"]["total_expenses"] == 1000.00
+        assert result["projected"]["discretionary"] == 4000.00
+        assert result["projected"]["excluded_expenses"] == 5000.00
+    
+    def test_excluded_categories_remain_excluded_after_modification(self, test_db):
+        """Test that excluded categories stay excluded even when other expenses are modified."""
+        base_date = datetime(2026, 1, 1)
+        data = []
+        
+        # Income: $5000/month paychecks
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": 5000.00,
+                "category": "Paychecks",
+                "merchant": "Employer",
+            })
+        
+        # Regular expense
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": -1000.00,
+                "category": "Rent",
+                "merchant": "Landlord",
+            })
+        
+        # Excluded: Credit Card Payment
+        for i in range(6):
+            month_date = base_date + pd.DateOffset(months=i)
+            data.append({
+                "date": month_date,
+                "amount": -2000.00,
+                "category": "Credit Card Payment",
+                "merchant": "Bank",
+            })
+        
+        df = pd.DataFrame(data)
+        df["year"] = df["date"].dt.year
+        df["month"] = df["date"].dt.month
+        df["year_month"] = df["date"].dt.to_period("M")
+        df["direction"] = df["amount"].apply(lambda x: "income" if x > 0 else "expense")
+        
+        test_db.ingest_transactions(df)
+        calc = CalculationEngine(test_db)
+        calc.save_baselines(months=6)
+        
+        sim = SimulationEngine(test_db)
+        # Add a new expense of $500
+        mods = [CashFlowModification("New Car", "Auto Payment", 500.00, "expense")]
+        result = sim.calculate_scenario(mods)
+        
+        # Baseline: 5000 - 1000 = 4000
+        # Projected: 5000 - 1000 - 500 = 3500
+        # Credit Card Payment should still be excluded
+        assert result["projected"]["total_income"] == 5000.00
+        assert result["projected"]["total_expenses"] == 1500.00  # 1000 + 500
+        assert result["projected"]["discretionary"] == 3500.00
+        assert result["projected"]["excluded_expenses"] == 2000.00
 
 
 class TestExtraction:

@@ -110,8 +110,9 @@ def baseline(db_path: Path, months_back: int, json_output: bool):
 @click.option("--db", "db_path", type=click.Path(path_type=Path), default=None)
 @click.option("--expense", "expenses", multiple=True, help="Expense as 'name,category,amount' or 'name,category,amount,replace' (can be used multiple times)")
 @click.option("--income", "incomes", multiple=True, help="Income as 'name,category,amount' or 'name,category,amount,replace' (can be used multiple times)")
+@click.option("--months", "months", type=int, default=6, help="Number of months for baseline calculation (default: 6)")
 @click.option("--json", "json_output", is_flag=True, help="Output as JSON")
-def simulate(db_path: Path, expenses: tuple, incomes: tuple, json_output: bool):
+def simulate(db_path: Path, expenses: tuple, incomes: tuple, months: int, json_output: bool):
     """Simulate cash flow shock with explicit modifications.
     
     By default, modifications ADD to existing baselines.
@@ -121,6 +122,7 @@ def simulate(db_path: Path, expenses: tuple, incomes: tuple, json_output: bool):
       falcon simulate --expense "New Car,car_payment,500"           # Adds $500
       falcon simulate --expense "New Rent,rent,2000,replace"        # Replaces rent with $2000
       falcon simulate --income "Side Job,freelance,1000"            # Adds $1000 income
+      falcon simulate --months 12 --expense "New Car,car,500"       # Uses 12-month baseline
     """
     db = _init_db(db_path)
     
@@ -156,29 +158,44 @@ def simulate(db_path: Path, expenses: tuple, incomes: tuple, json_output: bool):
     
     result = simulate_cash_flow_shock.invoke({
         "new_recurring_expenses": new_expenses,
-        "new_recurring_income": new_incomes
+        "new_recurring_income": new_incomes,
+        "months_back": months
     })
     
     if json_output:
         click.echo(json.dumps(result, indent=2))
     else:
-        click.echo("Cash Flow Simulation Results:")
-        click.echo(f"  Baseline FCF:           ${result['baseline_free_cash_flow']:,.2f}")
-        click.echo(f"  Adjusted FCF:           ${result['adjusted_free_cash_flow']:,.2f}")
-        click.echo(f"  Net Change:             ${result['net_change']:,.2f}")
-        click.echo(f"  New Monthly Income:     ${result['new_monthly_income']:,.2f}")
-        click.echo(f"  New Monthly Expenses:   ${result['new_monthly_expenses']:,.2f}")
+        click.echo(f"Cash Flow Simulation Results ({months}-month baseline):")
+        click.echo("")
+        click.echo("  Baseline:")
+        click.echo(f"    Monthly Income:       ${result['baseline_monthly_income']:,.2f}")
+        click.echo(f"    Monthly Expenses:     ${result['baseline_monthly_expenses']:,.2f}")
+        click.echo(f"    Free Cash Flow:       ${result['baseline_free_cash_flow']:,.2f}")
+        click.echo("")
+        click.echo("  Projected:")
+        click.echo(f"    Monthly Income:       ${result['projected_monthly_income']:,.2f}")
+        click.echo(f"    Monthly Expenses:     ${result['projected_monthly_expenses']:,.2f}")
+        click.echo(f"    Free Cash Flow:       ${result['adjusted_free_cash_flow']:,.2f}")
+        click.echo("")
+        click.echo("  Impact:")
+        income_change = result.get("income_changes", 0)
+        expense_change = result.get("expense_changes", 0)
+        if income_change != 0:
+            click.echo(f"    Income Change:        ${income_change:+,.2f}")
+        if expense_change != 0:
+            click.echo(f"    Expense Change:       ${expense_change:+,.2f}")
+        click.echo(f"    Net FCF Change:       ${result['net_change']:+,.2f}")
         if result["warnings"]:
             click.echo("")
-            click.echo("Warnings:")
+            click.echo("  Warnings:")
             for w in result["warnings"]:
-                click.echo(f"  ⚠️  {w}")
+                click.echo(f"    ⚠️  {w}")
         if result["modifications_applied"]:
             click.echo("")
-            click.echo("Modifications Applied:")
+            click.echo("  Modifications Applied:")
             for m in result["modifications_applied"]:
                 sign = "+" if m["direction"] == "income" else "-"
-                click.echo(f"  {sign}${m['monthly_amount']:,.2f}/month - {m['name']} ({m['category']})")
+                click.echo(f"    {sign}${m['monthly_amount']:,.2f}/month - {m['name']} ({m['category']})")
 
 
 @cli.command()
@@ -238,7 +255,12 @@ def ask(query: str, db_path: Path, fresh_start: bool, local_mode: bool):
 @click.option("--db", "db_path", type=click.Path(path_type=Path), default=None)
 @click.option("--local", "local_mode", is_flag=True, help="Use local-only mode (no LLM API calls)")
 def agent(query: str, db_path: Path, local_mode: bool):
-    """Use LLM agent with tool-calling to answer financial questions."""
+    """Use LLM agent with true tool-calling to answer financial questions.
+    
+    The agent can chain multiple tool calls and handle complex scenarios like:
+    - "What if I reduced home improvement to $200 and got a second mortgage?"
+    - "How much am I spending and can I afford a $3000 mortgage?"
+    """
     db = _init_db(db_path)
     
     if local_mode:
@@ -249,132 +271,31 @@ def agent(query: str, db_path: Path, local_mode: bool):
     click.echo("")
     
     try:
-        from .llm_client import LLMClient
-        llm = LLMClient()
+        from .agent import FalconAgent
+        falcon_agent = FalconAgent()
     except (ValueError, ImportError) as e:
-        click.echo(f"Error: Could not initialize LLM client. {e}")
+        click.echo(f"Error: Could not initialize LLM agent. {e}")
         click.echo("Set OPENAI_API_KEY environment variable or use --local mode.")
         return
     
-    # Tool definitions for the LLM
-    tools_description = """
-You have access to the following tools:
-
-1. get_historical_baseline(months_back: int)
-   - Retrieves historical baseline data: income, fixed expenses, discretionary expenses, free cash flow
-   - Use when you need to understand current financial state
-
-2. simulate_cash_flow_shock(new_recurring_expenses: list, new_recurring_income: list)
-   - Simulates the impact of adding/modifying recurring expenses and income
-   - Use when the user asks "what if" questions about future changes
-   - Each item in the lists should have: name, category, monthly_amount, is_new (optional)
-
-Analyze the user's query and decide which tool(s) to call. You can call multiple tools in sequence.
-After receiving tool results, synthesize a clear, actionable response with specific numbers.
-"""
-    
-    # Step 1: LLM decides what to do and calls tools
     click.echo("🤖 Agent analyzing query...")
     click.echo("")
     
-    messages = [
-        {"role": "system", "content": f"You are FALCON, a personal AI financial advisor. {tools_description}"},
-        {"role": "user", "content": query}
-    ]
-    
-    # For now, use a simple heuristic: if query mentions baseline/current, call baseline; else simulate
-    # In production, this would use function calling API
-    needs_baseline = any(word in query.lower() for word in ["current", "baseline", "spending", "income", "how much", "what is my"])
-    needs_simulation = any(word in query.lower() for word in ["what if", "how would", "impact", "buy", "purchase", "rent", "mortgage"])
-    
-    tool_results = []
-    
-    if needs_baseline or not needs_simulation:
-        click.echo("📊 Calling: get_historical_baseline(months_back=6)")
-        baseline_result = get_historical_baseline.invoke({"months_back": 6})
-        tool_results.append({"tool": "get_historical_baseline", "result": baseline_result})
-        click.echo(f"   ✓ Baseline FCF: ${baseline_result['free_cash_flow']:,.2f}")
-        click.echo("")
-    
-    if needs_simulation:
-        # Extract modifications from query
-        extractor = ExtractionEngine(use_llm=True)
-        variables = extractor.extract(query)
-        mods = extractor.to_simulation_mods(variables)
-        
-        if mods:
-            expenses = []
-            incomes = []
-            for mod in mods:
-                item = {
-                    "name": mod.name,
-                    "category": mod.category,
-                    "monthly_amount": mod.monthly_amount,
-                    "is_new": mod.is_new
-                }
-                if mod.direction == "expense":
-                    expenses.append(item)
-                else:
-                    incomes.append(item)
-            
-            click.echo(f"🔮 Calling: simulate_cash_flow_shock({len(expenses)} expenses, {len(incomes)} incomes)")
-            sim_result = simulate_cash_flow_shock.invoke({
-                "new_recurring_expenses": expenses,
-                "new_recurring_income": incomes
-            })
-            tool_results.append({"tool": "simulate_cash_flow_shock", "result": sim_result})
-            click.echo(f"   ✓ Adjusted FCF: ${sim_result['adjusted_free_cash_flow']:,.2f}")
-            click.echo(f"   ✓ Net Change: ${sim_result['net_change']:,.2f}")
-            if sim_result["warnings"]:
-                for w in sim_result["warnings"]:
-                    click.echo(f"   ⚠️  {w}")
-            click.echo("")
-    
-    # Step 2: LLM synthesizes final response
-    click.echo("📝 Synthesizing response...")
-    click.echo("")
-    
-    synthesis_prompt = f"""Based on the following tool results, provide a clear financial analysis:
-
-User Query: "{query}"
-
-Tool Results:
-{json.dumps(tool_results, indent=2)}
-
-Provide:
-1. A brief summary of current financial state (if baseline was retrieved)
-2. The impact of proposed changes (if simulation was run)
-3. Specific behavioral trade-offs with concrete numbers
-4. Actionable recommendations
-5. Any warnings or concerns
-
-Be direct and use the actual dollar amounts from the tool results."""
-    
     try:
-        response = llm.client.chat.completions.create(
-            model=llm.model,
-            messages=[
-                {"role": "system", "content": "You are FALCON, a direct and numbers-focused financial advisor."},
-                {"role": "user", "content": synthesis_prompt}
-            ],
-            temperature=0.0
-        )
-        
+        response = falcon_agent.run(query)
         click.echo("=" * 60)
-        click.echo(response.choices[0].message.content)
+        click.echo(response)
         click.echo("=" * 60)
-        
     except Exception as e:
-        click.echo(f"Error generating response: {e}")
+        click.echo(f"Error: {e}")
         click.echo("Falling back to template synthesis...")
         
-        # Fallback: use template synthesis if available
-        if tool_results:
-            from .synthesis import SynthesisEngine
-            synth = SynthesisEngine(use_llm=False)
-            last_result = tool_results[-1]["result"]
-            report = synth.synthesize(last_result, query)
-            click.echo(report)
+        # Fallback: get baseline and show simple output
+        try:
+            result = get_historical_baseline.invoke({"months_back": 6})
+            click.echo(f"Current Free Cash Flow: ${result['free_cash_flow']:,.2f}/month")
+        except:
+            pass
 
 
 @cli.command()

@@ -53,17 +53,33 @@ pip install -e ".[dev]"
 
 ### 3. Configure Environment (Optional)
 
-For LLM-powered extraction and synthesis, create a `.env` file:
+For LLM-powered features, create a `.env` file:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` and add your OpenAI API key:
+**Choose your LLM provider:**
 
+**Option A: OpenAI (Default)**
 ```env
-OPENAI_API_KEY=your-api-key-here
-FALCON_LLM_MODEL=gpt-4o  # Optional, defaults to gpt-4o
+FALCON_LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-your-key-here
+FALCON_LLM_MODEL=gpt-4o
+```
+
+**Option B: Kimi (Moonshot AI)**
+```env
+FALCON_LLM_PROVIDER=kimi
+KIMI_API_KEY=your-kimi-key-here
+FALCON_LLM_MODEL=moonshot-v1-8k
+```
+
+**Option C: Anthropic (Claude)**
+```env
+FALCON_LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your-anthropic-key-here
+FALCON_LLM_MODEL=claude-3-5-sonnet-20241022
 ```
 
 **Privacy Note:** FALCON works fully in `--local` mode without any API calls. Your financial data never leaves your machine unless you explicitly use LLM features.
@@ -163,19 +179,42 @@ falcon ask "How am I doing?" --local
 
 ### 3. Agent Mode (True Tool-Calling with LLM)
 
-For complex questions that require the LLM to decide which tools to call:
+The agent uses OpenAI's function calling API to let the LLM decide which tools to call and how to chain them. This handles complex multi-step scenarios:
 
 ```bash
-# LLM decides whether to get baseline, simulate, or both
-falcon agent "How much free cash flow do I have, and what if I bought a rental property?"
+# Complex multi-step scenario - LLM chains tools automatically
+falcon agent "What if I reduced home improvement to $200 per month and got a $1500 second mortgage?"
 
 # The agent will:
 # 1. Call get_historical_baseline() to understand your current state
-# 2. Call simulate_cash_flow_shock() with extracted modifications
+# 2. Call simulate_cash_flow_shock() with BOTH modifications:
+#    - Replace home_improvement with $200 (is_new=false)
+#    - Add second_mortgage with $1500 (is_new=true)
 # 3. Synthesize a contextual response with specific trade-offs
+
+# Another example: baseline + simulation
+falcon agent "How much free cash flow do I have, and can I afford a $3000 mortgage?"
+
+# The agent will:
+# 1. Call get_historical_baseline() first
+# 2. Call simulate_cash_flow_shock() with the mortgage
+# 3. Compare and give a recommendation
 ```
 
-**Note:** Agent mode requires an OpenAI API key. Use `--local` or `falcon ask` for offline operation.
+**How it works:**
+- The agent sees your available tools (get_historical_baseline, simulate_cash_flow_shock)
+- It decides which to call based on your query
+- It can chain multiple tool calls (e.g., baseline → simulate → response)
+- It uses the actual tool results to generate advice with real numbers
+
+**Supported Providers:**
+- **OpenAI** (default): GPT-4o, GPT-4, GPT-3.5-turbo
+- **Kimi (Moonshot AI)**: moonshot-v1-8k, moonshot-v1-32k, moonshot-v1-128k
+- **Anthropic**: Claude 3.5 Sonnet, Claude 3 Opus, Claude 3 Haiku
+
+Set `FALCON_LLM_PROVIDER` in your `.env` file to switch providers.
+
+Use `--local` or `falcon ask` for offline operation.
 
 ### Managing Scenario State
 
