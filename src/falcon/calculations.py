@@ -20,6 +20,22 @@ class CalculationEngine:
         if df.empty:
             return pd.DataFrame(columns=["category", "avg_monthly_amount", "direction", "classification", "sample_months"])
         
+        # Handle merchant-based classification for "Other Income"
+        # Whitelisted merchants (e.g., employers) are treated as income
+        # Non-whitelisted merchants are treated as one-time deposits (excluded)
+        from .config import get_config
+        config = get_config()
+        
+        def classify_other_income(row):
+            if row["category"].lower() == "other income":
+                if config.is_income_merchant(row.get("merchant", "")):
+                    return "Other Income"  # Keep as income
+                else:
+                    return "Other Income (One-Time)"  # Will be excluded
+            return row["category"]
+        
+        df["category"] = df.apply(classify_other_income, axis=1)
+        
         # Group by category and year_month, sum amounts
         monthly = df.groupby(["category", "year_month"])["amount"].sum().reset_index()
         
@@ -65,16 +81,24 @@ class CalculationEngine:
                 "discretionary": 0.0
             }
         
-        income = baselines[baselines["direction"] == "income"]["avg_monthly_amount"].sum()
-        expenses = baselines[baselines["direction"] == "expense"]
+        # Separate excluded items (transfers, one-time deposits, etc.)
+        excluded_items = baselines[baselines["classification"] == "excluded"]
+        excluded = excluded_items["avg_monthly_amount"].sum()
         
-        # Exclude transfer/payment categories (e.g., credit card payments, transfers)
-        # These don't represent actual spending - the actual spending is captured in individual transactions
-        excluded = expenses[expenses["classification"] == "excluded"]["avg_monthly_amount"].sum()
-        actual_expenses = expenses[expenses["classification"] != "excluded"]
+        # Actual income (excluding one-time deposits classified as excluded)
+        income = baselines[
+            (baselines["direction"] == "income") & 
+            (baselines["classification"] != "excluded")
+        ]["avg_monthly_amount"].sum()
         
-        fixed_expenses = actual_expenses[actual_expenses["classification"] == "fixed"]["avg_monthly_amount"].sum()
-        disc_expenses = actual_expenses[actual_expenses["classification"] == "discretionary"]["avg_monthly_amount"].sum()
+        # Actual expenses (excluding transfers, credit card payments, etc.)
+        expenses = baselines[
+            (baselines["direction"] == "expense") & 
+            (baselines["classification"] != "excluded")
+        ]
+        
+        fixed_expenses = expenses[expenses["classification"] == "fixed"]["avg_monthly_amount"].sum()
+        disc_expenses = expenses[expenses["classification"] == "discretionary"]["avg_monthly_amount"].sum()
         
         total_expenses = fixed_expenses + disc_expenses
         discretionary = income + total_expenses  # expenses are negative

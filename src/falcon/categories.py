@@ -54,19 +54,23 @@ DEFAULT_DISCRETIONARY_CATEGORIES: Set[str] = {
     "gas",
 }
 
-# Categories that represent income
+# Categories that represent recurring income (e.g., payroll, regular dividends)
 DEFAULT_INCOME_CATEGORIES: Set[str] = {
     "paychecks",
-    "other income",
 }
 
-# Categories that should be excluded from expense calculations
-# These are transfers, debt payments, etc. that don't represent actual spending
-# The actual spending is captured in the individual transaction categories
+# Categories that should be excluded from income/expense calculations
+# These are transfers, debt payments, one-time deposits, etc.
+# They don't represent actual recurring cash flow for budgeting purposes
+# - Credit card payments: actual spending is in individual categories
+# - Transfers: just moving money between accounts
+# - Loan repayment: debt payoff, not new spending
+# - Other Income (One-Time): one-time deposits from non-whitelisted sources
 DEFAULT_EXCLUDED_CATEGORIES: Set[str] = {
     "credit card payment",
     "transfer",
     "loan repayment",
+    "other income (one-time)",
 }
 
 
