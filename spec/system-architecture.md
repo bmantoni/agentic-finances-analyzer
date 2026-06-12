@@ -36,10 +36,10 @@ Synthesis Step: The calculated outputs are passed back into the context window, 
 ## Technical Stack & Dependencies
 Core Language: Python 3.10+
 
-Data Layer: SQLite or DuckDB for fast in-memory query executions over Monarch CSV files.
+Data Layer: SQLite for fast local query executions over Monarch CSV files. (DuckDB may be added later but is not currently implemented.)
 
 Data Processing Framework: Pandas for cleaning and aggregation.
 
-LLM Orchestration Framework: LangGraph or LlamaIndex Workflows to govern state-based execution trees.
+LLM Orchestration Framework: A custom multi-turn tool-calling loop in `src/falcon/agent.py`. The deterministic Python tools (`get_historical_baseline`, `simulate_cash_flow_shock`) are decorated with `langchain-core`'s `@tool` decorator for consistent schema generation, but workflow orchestration (state management, tool dispatch, and synthesis) is implemented directly in Python rather than via LangGraph or LlamaIndex.
 
 Underlying Model Infrastructure: High-reasoning model optimized for complex tool-calling sequences (e.g., Claude 3.5 Sonnet or GPT-4o).

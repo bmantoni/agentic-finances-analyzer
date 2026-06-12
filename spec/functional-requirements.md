@@ -1,11 +1,11 @@
 # Functional Requirements & Tool Spec
 
 ## Monarch Data Ingestion Engine
-The system must read a native Monarch Money transactions export CSV file containing the following minimal schema parameters: Date, Merchant, Amount, Category, Account, Notes.
+The system must read a native Monarch Money transactions export CSV file containing the following minimal schema parameters: Date, Merchant, Amount, Category. Optional columns such as Account and Notes may be present but are not required by the ingestion pipeline.
 
 The ingestion pipeline must parse text values to clean date-time objects and standardize numerical cashflows (ensuring consistency regarding whether expenses or incomes are expressed via negative/positive signed metrics).
 
-Category Normalization Map: The database must segment standard category entries dynamically into binary classifications: Fixed Core Expenses (e.g., Rent, Utilities, Auto Loan) vs. Discretionary/Variable Expenses (e.g., Travel, Restaurants, Entertainment).
+Category Normalization Map: The database must segment standard category entries dynamically into four classifications: Income, Fixed Core Expenses (e.g., Rent, Utilities, Auto Loan), Discretionary/Variable Expenses (e.g., Travel, Restaurants, Entertainment), and Excluded (e.g., Transfers, Credit Card Payments, Loan Repayments). Excluded categories are ignored in income/expense totals because they represent non-cash-flow or double-counted transactions.
 
 ## Tool Definitions Schema
 The LLM must have visibility to the following core python tool mechanisms via function decorators:
@@ -14,7 +14,7 @@ The LLM must have visibility to the following core python tool mechanisms via fu
 from langchain_core.tools import tool
 
 @tool
-def get_historical_baseline(months_back: int = 3) -> dict:
+def get_historical_baseline(months_back: int = 6) -> dict:
     """
     Queries the database to establish historical baselines.
     Returns calculated monthly averages for Income, Fixed Expenses, 
@@ -30,6 +30,8 @@ def simulate_cash_flow_shock(new_recurring_expenses: list, new_recurring_income:
     """
     pass
 ```
+
+The `@tool` decorator from `langchain-core` is used only to provide consistent tool schemas for the LLM. The agent's multi-turn orchestration loop is implemented directly in `src/falcon/agent.py`.
 
 ## Synthesis UI/UX Requirements
 The response must state explicit mathematical truths upfront: Current Free Cash Flow, Adjusted Simulation Cash Flow, Net Leftover Liquid Margin.

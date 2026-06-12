@@ -45,6 +45,8 @@ pip install -e .
 
 This installs all dependencies (pandas, pydantic, click, langchain-core, openai) and makes the `falcon` command available.
 
+**Note on langchain-core:** `langchain-core` is used only to provide the `@tool` decorator for the deterministic Python functions exposed to the LLM (`get_historical_baseline`, `simulate_cash_flow_shock`). The agent itself uses a custom multi-turn tool-calling loop implemented in `src/falcon/agent.py`, not LangGraph or LangChain orchestration.
+
 For development (includes pytest, black, ruff, mypy):
 
 ```bash
@@ -163,7 +165,7 @@ falcon simulate --expense "New Car,auto_payment,500" --json
 Ask natural language questions:
 
 ```bash
-# Basic what-if question (uses rule-based extraction + template synthesis)
+# Basic what-if question (uses extraction + template synthesis)
 falcon ask "What if I bought a house with a $3000 mortgage?"
 
 # Iterative scenarios (state persists between calls)
@@ -177,9 +179,11 @@ falcon ask "What if I got a new car?" --fresh
 falcon ask "How am I doing?" --local
 ```
 
+**Note:** `falcon ask` defaults to LLM mode if an API key is configured. Use `--local` for offline operation.
+
 ### 3. Agent Mode (True Tool-Calling with LLM)
 
-The agent uses OpenAI's function calling API to let the LLM decide which tools to call and how to chain them. This handles complex multi-step scenarios:
+The agent uses the configured LLM provider's function calling API to let the model decide which tools to call and how to chain them. The tool definitions are wrapped with `langchain-core`'s `@tool` decorator, but the multi-turn orchestration loop is implemented directly in `src/falcon/agent.py`. This handles complex multi-step scenarios:
 
 ```bash
 # Complex multi-step scenario - LLM chains tools automatically
@@ -214,7 +218,7 @@ falcon agent "How much free cash flow do I have, and can I afford a $3000 mortga
 
 Set `FALCON_LLM_PROVIDER` in your `.env` file to switch providers.
 
-Use `--local` or `falcon ask` for offline operation.
+Use `--local` with any LLM-backed command (`falcon ask`, `falcon agent`) for offline operation.
 
 ### Managing Scenario State
 
@@ -247,9 +251,12 @@ The LLM has access to two core tools:
 
 ### Category Classification
 
-Expenses are automatically classified as:
+Transactions are automatically classified into four categories:
+
 - **Fixed Core Expenses**: Rent, Mortgage, Auto Payment, Insurance, Utilities, etc.
 - **Discretionary Expenses**: Dining, Entertainment, Shopping, Travel, etc.
+- **Excluded**: Transfers, credit card payments, loan repayments, and other non-cash-flow items that should not count as income or expenses.
+- **Income**: Paychecks and other recurring income.
 
 This enables targeted behavioral trade-offs in the synthesis (e.g., "reduce weekly dining from $150 to $45").
 
@@ -268,11 +275,12 @@ Run the test suite:
 pytest tests/ -v
 ```
 
-All 25 tests should pass, including:
+All 30 tests should pass, including:
 - Pure Math Test (zero buffer warning)
 - Entity Disambiguation Test (revenue vs liability)
 - End-to-end extraction and synthesis tests
 - Tool command tests
+- Agent tool-calling tests
 
 ## Project Structure
 
@@ -304,7 +312,7 @@ All 25 tests should pass, including:
 ## Privacy & Security
 
 - **Local Mode**: All processing happens on your machine. No data leaves your computer.
-- **LLM Mode**: Financial scenario summaries are sent to OpenAI. Use `--local` to disable.
+- **LLM Mode**: Financial scenario summaries are sent to the configured LLM provider (OpenAI, Kimi, or Anthropic). Use `--local` to disable.
 - **Database**: SQLite database stored locally in `data/falcon.db`.
 - **State**: Scenario state stored in `data/scenario_state.json`.
 

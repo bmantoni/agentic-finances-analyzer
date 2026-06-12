@@ -12,7 +12,7 @@ Target Builder Environment: Kimi for Coding / Multi-Agent Frameworks
 ## Executive Summary & Objective
 The objective of this project is to build an AI-powered financial advisory application that leverages historical transaction logs exported from Monarch Money to answer abstract, forward-looking "what-if" financial scenarios (e.g., real estate purchases, career transitions, lifestyle cost modifications).
 
-Rather than relying on a Large Language Model (LLM) to perform fragile multi-row mathematical aggregations or arithmetic projections, the system utilizes an Agentic Tool-Calling Integration Pattern. The LLM acts strictly as a semantic router, variable extraction engine, and qualitative advisor, while all data processing, aggregations, and forward-looking financial simulations are executed deterministically via a Python data layer using a local SQLite/DuckDB database.
+Rather than relying on a Large Language Model (LLM) to perform fragile multi-row mathematical aggregations or arithmetic projections, the system utilizes an Agentic Tool-Calling Integration Pattern. The LLM acts strictly as a semantic router, variable extraction engine, and qualitative advisor, while all data processing, aggregations, and forward-looking financial simulations are executed deterministically via a Python data layer using a local SQLite database.
 
 ## Core Architectural Principles
 Separation of Concerns: The LLM extracts intent and provides natural language synthesis. A Python core handles all arithmetic.
