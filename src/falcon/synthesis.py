@@ -26,11 +26,22 @@ class SynthesisEngine:
         
         if llm:
             try:
-                return llm.synthesize_report(result, query)
+                report = llm.synthesize_report(result, query)
+                if self._report_has_required_phrases(report):
+                    return report
             except Exception:
                 pass  # Fall back to template-based
         
         return self._template_synthesize(result, query)
+    
+    def _report_has_required_phrases(self, report: str) -> bool:
+        """Validate that the report contains the required exact mathematical headers."""
+        required = [
+            "Current Free Cash Flow",
+            "Adjusted Simulation Cash Flow",
+            "Net Leftover Liquid Margin",
+        ]
+        return all(phrase in report for phrase in required)
     
     def _template_synthesize(self, result: Dict, query: str) -> str:
         """Template-based synthesis fallback."""

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "command": {
+    "start": {
+      "description": "Load project context from ./spec, run all tests, and prepare to start work.",
+      "template": "I am starting work on this project. Please read every markdown file in the ./spec directory thoroughly, run the full test suite, and provide a concise summary covering: (1) project overview and goals, (2) key functional requirements, (3) system architecture, (4) implementation plan and current status, (5) testing strategy, (6) test suite status including any failing tests, and (7) the most logical next step to begin implementing. Flag any ambiguities or missing details I should clarify before proceeding.",
+      "agent": "test-runner",
+      "subtask": true
+    }
+  }
+}

@@ -274,7 +274,8 @@ def ask(query: str, db_path: Path, fresh_start: bool, local_mode: bool):
 @click.argument("query")
 @click.option("--db", "db_path", type=click.Path(path_type=Path), default=None)
 @click.option("--local", "local_mode", is_flag=True, help="Use local-only mode (no LLM API calls)")
-def agent(query: str, db_path: Path, local_mode: bool):
+@click.option("--verbose", "-v", "verbose", is_flag=True, help="Show the tool calls and raw results used by the agent")
+def agent(query: str, db_path: Path, local_mode: bool, verbose: bool):
     """Use LLM agent with true tool-calling to answer financial questions.
     
     The agent can chain multiple tool calls and handle complex scenarios like:
@@ -303,6 +304,22 @@ def agent(query: str, db_path: Path, local_mode: bool):
     
     try:
         response = falcon_agent.run(query)
+        if verbose:
+            click.echo("-" * 60)
+            click.echo("AGENT TRACE (tool calls made)")
+            click.echo("-" * 60)
+            for entry in falcon_agent.trace:
+                role = entry.get("role", "unknown")
+                if role == "tool_call":
+                    click.echo(f"Tool called: {entry['name']}")
+                    click.echo(f"Arguments: {entry['arguments']}")
+                elif role == "tool_result":
+                    click.echo(f"Result from {entry['name']}:")
+                    click.echo(json.dumps(entry["result"], indent=2, default=str))
+                elif role == "final_response":
+                    click.echo("Final response synthesized from tool results.")
+                click.echo("")
+            click.echo("-" * 60)
         click.echo("=" * 60)
         click.echo(response)
         click.echo("=" * 60)
