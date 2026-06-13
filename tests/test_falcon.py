@@ -565,154 +565,313 @@ class TestState:
 
 class TestAgent:
     """Test LLM agent behavior."""
-    
-    def test_agent_retries_with_forced_tools_when_no_tools_called(self, test_db, mock_transactions, monkeypatch):
-        """Agent must retry with forced tool_choice when LLM replies without tools."""
+
+    def test_agent_graph_executes_planned_simulation(
+        self, test_db, mock_transactions, monkeypatch
+    ):
+        """Graph executes a simulation step from the planner before synthesis."""
         test_db.ingest_transactions(mock_transactions)
         from falcon.tools import set_database
+
         set_database(test_db)
-        
+
         from falcon import agent as agent_module
-        
+
         calls = []
-        
+
         class MockLLM:
             provider = "openai"
             model = "gpt-4o"
-            
+
             def __init__(self, provider=None, model=None, api_key=None):
                 pass
-            
+
             def chat_completion(self, messages, tools=None, tool_choice="auto"):
-                calls.append(tool_choice)
                 if len(calls) == 1:
-                    return self._make_response("Could you clarify the amounts?", [])
-                
-                if tools:
-                    return self._make_response("", [
+                    return {
+                        "content": "Based on the simulation, your free cash flow would be $2,100/month."
+                    }
+
+                calls.append(messages)
+                return {
+                    "content": json.dumps(
                         {
-                            "id": "call_1",
-                            "function": {
-                                "name": "simulate_cash_flow_shock",
-                                "arguments": json.dumps({
-                                    "new_recurring_expenses": [
-                                        {"name": "New Car", "category": "Auto Payment", "monthly_amount": 500, "is_new": True}
-                                    ]
-                                })
-                            }
+                            "requires_baseline": False,
+                            "baseline_arguments": {"months_back": 6},
+                            "requires_simulation": True,
+                            "simulation_arguments": {
+                                "new_recurring_expenses": [
+                                    {
+                                        "name": "New Car",
+                                        "category": "Auto Payment",
+                                        "monthly_amount": 500,
+                                        "is_new": True,
+                                    }
+                                ],
+                                "new_recurring_income": [],
+                                "months_back": 6,
+                            },
                         }
-                    ])
-                
-                return self._make_response("Based on the simulation, your free cash flow would be $2,100/month.", [])
-            
+                    )
+                }
+
             def get_message_content(self, response):
                 return response["content"]
-            
-            def get_tool_calls(self, response):
-                return response["tool_calls"]
-            
-            def _make_response(self, content, tool_calls):
-                return {"content": content, "tool_calls": tool_calls}
-        
+
         monkeypatch.setattr(agent_module, "LLMClient", MockLLM)
-        
+
         from falcon.agent import FalconAgent
+
         agent = FalconAgent()
         response = agent.run("What if I bought a new car with a $500 monthly payment?")
-        
-        assert len(calls) >= 2
-        assert calls[1] == "required"
+
+        tool_calls = [entry for entry in agent.trace if entry.get("role") == "tool_call"]
+        assert [entry["name"] for entry in tool_calls] == ["simulate_cash_flow_shock"]
         assert "$2,100" in response
-    
-    def test_agent_falls_back_to_extraction_when_tools_still_not_called(self, test_db, mock_transactions, monkeypatch):
-        """Agent must fall back to direct extraction/simulation if LLM never calls tools."""
+
+    def test_agent_graph_runs_baseline_then_simulation(
+        self, test_db, mock_transactions, monkeypatch
+    ):
+        """Graph routing honors a planner decision requiring both tools."""
         test_db.ingest_transactions(mock_transactions)
         from falcon.tools import set_database
+
         set_database(test_db)
-        
+
         from falcon import agent as agent_module
-        
+
+        calls = []
+
         class MockLLM:
             provider = "openai"
             model = "gpt-4o"
-            
+
             def __init__(self, provider=None, model=None, api_key=None):
                 pass
-            
+
             def chat_completion(self, messages, tools=None, tool_choice="auto"):
-                return {"content": "I still need clarification.", "tool_calls": []}
-            
-            def get_message_content(self, response):
-                return response["content"]
-            
-            def get_tool_calls(self, response):
-                return response["tool_calls"]
-        
-        monkeypatch.setattr(agent_module, "LLMClient", MockLLM)
-        
-        from falcon.agent import FalconAgent
-        agent = FalconAgent()
-        response = agent.run("What if I got a $500 mortgage?")
-        
-        # Fallback should still produce a report using the extraction engine.
-        assert "Financial Scenario Analysis" in response
-        assert "$" in response
-    
-    def test_agent_trace_records_tool_calls(self, test_db, mock_transactions, monkeypatch):
-        """Agent trace should record tool calls and results."""
-        test_db.ingest_transactions(mock_transactions)
-        from falcon.tools import set_database
-        set_database(test_db)
-        
-        from falcon import agent as agent_module
-        
-        call_count = {"n": 0}
-        
-        class MockLLM:
-            provider = "openai"
-            model = "gpt-4o"
-            
-            def __init__(self, provider=None, model=None, api_key=None):
-                pass
-            
-            def chat_completion(self, messages, tools=None, tool_choice="auto"):
-                if tools and call_count["n"] == 0:
-                    call_count["n"] += 1
+                calls.append(messages)
+                if len(calls) == 1:
                     return {
-                        "content": "",
-                        "tool_calls": [
+                        "content": json.dumps(
                             {
-                                "id": "call_1",
-                                "function": {
-                                    "name": "simulate_cash_flow_shock",
-                                    "arguments": json.dumps({
-                                        "new_recurring_expenses": [
-                                            {"name": "New Car", "category": "Auto Payment", "monthly_amount": 500, "is_new": True}
-                                        ]
-                                    })
-                                }
+                                "requires_baseline": True,
+                                "baseline_arguments": {"months_back": 6},
+                                "requires_simulation": True,
+                                "simulation_arguments": {
+                                    "new_recurring_expenses": [
+                                        {
+                                            "name": "New Mortgage",
+                                            "category": "mortgage",
+                                            "monthly_amount": 3000,
+                                            "is_new": True,
+                                        }
+                                    ],
+                                    "new_recurring_income": [],
+                                    "months_back": 6,
+                                },
                             }
-                        ]
+                        )
                     }
-                return {"content": "Your free cash flow would be $2,100/month.", "tool_calls": []}
-            
+                return {"content": "Your simulated free cash flow would be $100/month."}
+
             def get_message_content(self, response):
                 return response["content"]
-            
-            def get_tool_calls(self, response):
-                return response["tool_calls"]
-        
+
         monkeypatch.setattr(agent_module, "LLMClient", MockLLM)
-        
+
         from falcon.agent import FalconAgent
+
         agent = FalconAgent()
-        agent.run("What if I bought a new car with a $500 monthly payment?")
-        
-        calls = [entry for entry in agent.trace if entry.get("role") == "tool_call"]
+        response = agent.run("Can I afford a $3000 mortgage?")
+
+        tool_calls = [entry for entry in agent.trace if entry.get("role") == "tool_call"]
+        assert [entry["name"] for entry in tool_calls] == [
+            "get_historical_baseline",
+            "simulate_cash_flow_shock",
+        ]
+        assert "$100" in response
+
+    def test_agent_repairs_placeholder_amount_simulation_plan(
+        self, test_db, mock_transactions, monkeypatch
+    ):
+        """Planner repair fixes placeholder simulation modification amounts."""
+        test_db.ingest_transactions(mock_transactions)
+        from falcon.tools import set_database
+
+        set_database(test_db)
+
+        from falcon import agent as agent_module
+
+        calls = []
+
+        class MockLLM:
+            provider = "openai"
+            model = "gpt-4o"
+
+            def __init__(self, provider=None, model=None, api_key=None):
+                pass
+
+            def chat_completion(self, messages, tools=None, tool_choice="auto"):
+                calls.append(messages)
+                if len(calls) == 1:
+                    return {
+                        "content": json.dumps(
+                            {
+                                "requires_baseline": True,
+                                "baseline_arguments": {"months_back": 6},
+                                "requires_simulation": True,
+                                "simulation_arguments": {
+                                    "new_recurring_expenses": [
+                                        {
+                                            "name": "Home Improvement",
+                                            "category": "Housing",
+                                            "monthly_amount": 1,
+                                            "is_new": False,
+                                        }
+                                    ],
+                                    "new_recurring_income": [
+                                        {
+                                            "name": "Second Mortgage",
+                                            "category": "Income",
+                                            "monthly_amount": 1,
+                                            "is_new": True,
+                                        }
+                                    ],
+                                    "months_back": 6,
+                                },
+                            }
+                        )
+                    }
+                if len(calls) == 2:
+                    return {
+                        "content": json.dumps(
+                            {
+                                "requires_baseline": True,
+                                "baseline_arguments": {"months_back": 6},
+                                "requires_simulation": True,
+                                "simulation_arguments": {
+                                    "new_recurring_expenses": [
+                                        {
+                                            "name": "Home Improvement",
+                                            "category": "home improvement",
+                                            "monthly_amount": 200,
+                                            "is_new": False,
+                                        },
+                                        {
+                                            "name": "Second Mortgage",
+                                            "category": "second mortgage",
+                                            "monthly_amount": 1500,
+                                            "is_new": True,
+                                        },
+                                    ],
+                                    "new_recurring_income": [],
+                                    "months_back": 6,
+                                },
+                            }
+                        )
+                    }
+                return {"content": "The repaired simulation changed your cash flow."}
+
+            def get_message_content(self, response):
+                return response["content"]
+
+        monkeypatch.setattr(agent_module, "LLMClient", MockLLM)
+
+        from falcon.agent import FalconAgent
+
+        agent = FalconAgent()
+        agent.run(
+            "What if I reduced home improvement spending to $200 per month "
+            "and got a $1500 second mortgage?"
+        )
+
+        repair_entries = [
+            entry for entry in agent.trace if entry.get("role") == "plan_repair"
+        ]
+        assert len(repair_entries) == 1
+
+        simulation_call = [
+            entry
+            for entry in agent.trace
+            if entry.get("role") == "tool_call"
+            and entry.get("name") == "simulate_cash_flow_shock"
+        ][0]
+        simulation_args = json.loads(simulation_call["arguments"])
+        assert simulation_args["new_recurring_expenses"] == [
+            {
+                "name": "Home Improvement",
+                "category": "home improvement",
+                "monthly_amount": 200,
+                "is_new": False,
+            },
+            {
+                "name": "Second Mortgage",
+                "category": "second mortgage",
+                "monthly_amount": 1500,
+                "is_new": True,
+            },
+        ]
+        assert simulation_args["new_recurring_income"] == []
+
+    def test_agent_uses_template_when_synthesis_is_empty(
+        self, test_db, mock_transactions, monkeypatch
+    ):
+        """Agent can still answer from tool output if synthesis returns no text."""
+        test_db.ingest_transactions(mock_transactions)
+        from falcon.tools import set_database
+
+        set_database(test_db)
+
+        from falcon import agent as agent_module
+
+        calls = []
+
+        class MockLLM:
+            provider = "openai"
+            model = "gpt-4o"
+
+            def __init__(self, provider=None, model=None, api_key=None):
+                pass
+
+            def chat_completion(self, messages, tools=None, tool_choice="auto"):
+                calls.append(messages)
+                if len(calls) == 1:
+                    return {
+                        "content": json.dumps(
+                            {
+                                "requires_baseline": False,
+                                "baseline_arguments": {"months_back": 6},
+                                "requires_simulation": True,
+                                "simulation_arguments": {
+                                    "new_recurring_expenses": [
+                                        {
+                                            "name": "New Car",
+                                            "category": "Auto Payment",
+                                            "monthly_amount": 500,
+                                            "is_new": True,
+                                        }
+                                    ],
+                                    "new_recurring_income": [],
+                                    "months_back": 6,
+                                },
+                            }
+                        )
+                    }
+                return {"content": ""}
+
+            def get_message_content(self, response):
+                return response["content"]
+
+        monkeypatch.setattr(agent_module, "LLMClient", MockLLM)
+
+        from falcon.agent import FalconAgent
+
+        agent = FalconAgent()
+        response = agent.run("What if I bought a new car with a $500 monthly payment?")
+
+        assert "Current Free Cash Flow" in response
+        assert "Adjusted Simulation Cash Flow" in response
         results = [entry for entry in agent.trace if entry.get("role") == "tool_result"]
-        
-        assert len(calls) == 1
-        assert calls[0]["name"] == "simulate_cash_flow_shock"
         assert len(results) == 1
         assert "adjusted_free_cash_flow" in results[0]["result"]
-

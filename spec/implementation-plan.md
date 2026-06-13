@@ -37,13 +37,13 @@ All core stages are implemented and the test suite is green. The project is in a
 - [x] Add `--local` flag to disable LLM calls.
 - [x] Acceptance: Tool tests verify correct baseline/simulation outputs.
 
-## Stage 6 — Agentic Tool-Calling
-- [x] Custom multi-turn tool-calling loop in `src/falcon/agent.py`.
+## Stage 6 — LangGraph Agent Orchestration
+- [x] LangGraph workflow in `src/falcon/agent.py`.
+- [x] Uses a structured LLM planning node before deterministic tool execution.
 - [x] Supports OpenAI, Kimi, and Anthropic providers via `LLMClient`.
-- [x] Forces tool usage if the model asks for clarification instead of calling tools.
-- [x] Falls back to direct extraction/simulation if the model refuses tools entirely.
-- [x] Records tool-call trace for `--verbose` inspection.
-- [x] Acceptance: Agent tests verify retry behavior, fallback, and trace recording.
+- [x] Routes planned baseline and simulation steps before synthesis.
+- [x] Records plan, tool-call, tool-result, and final-response trace entries for `--verbose` inspection.
+- [x] Acceptance: Agent tests verify planned simulation, baseline-to-simulation routing, and fallback synthesis.
 
 ## Stage 7 — State Management
 - [x] Persistent scenario state in `data/scenario_state.json`.
@@ -59,7 +59,7 @@ All core stages are implemented and the test suite is green. The project is in a
 
 ## Future Considerations
 - DuckDB backend (optional performance enhancement).
-- LangGraph/LlamaIndex workflow engine (optional replacement for custom agent loop).
+- More advanced LangGraph workflows for multi-scenario branching and persisted graph checkpoints.
 - Multi-user / per-user state scoping.
 - Runtime category-mapping customization.
 - Dynamic baseline-months label in synthesis report.

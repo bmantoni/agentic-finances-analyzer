@@ -40,6 +40,6 @@ Data Layer: SQLite for fast local query executions over Monarch CSV files. (Duck
 
 Data Processing Framework: Pandas for cleaning and aggregation.
 
-LLM Orchestration Framework: A custom multi-turn tool-calling loop in `src/falcon/agent.py`. The deterministic Python tools (`get_historical_baseline`, `simulate_cash_flow_shock`) are decorated with `langchain-core`'s `@tool` decorator for consistent schema generation, but workflow orchestration (state management, tool dispatch, and synthesis) is implemented directly in Python rather than via LangGraph or LlamaIndex.
+LLM Orchestration Framework: LangGraph workflow in `src/falcon/agent.py`. The deterministic Python tools (`get_historical_baseline`, `simulate_cash_flow_shock`) are decorated with `langchain-core`'s `@tool` decorator, and the agent uses a structured LLM planning node followed by deterministic graph routing through baseline, simulation, and synthesis nodes.
 
 Underlying Model Infrastructure: High-reasoning model optimized for complex tool-calling sequences (e.g., Claude 3.5 Sonnet or GPT-4o).

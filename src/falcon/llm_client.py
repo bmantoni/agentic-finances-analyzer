@@ -1,5 +1,6 @@
 """Multi-provider LLM client for FALCON."""
 
+import json
 import os
 from typing import Dict, Optional, Any
 from dotenv import load_dotenv
@@ -117,7 +118,11 @@ class LLMClient:
             kwargs["system"] = system_msg
         if tools:
             kwargs["tools"] = tools
-            kwargs["tool_choice"] = {"type": tool_choice or "auto"}
+            kwargs["tool_choice"] = (
+                tool_choice
+                if isinstance(tool_choice, dict)
+                else {"type": tool_choice or "auto"}
+            )
         
         return self.client.messages.create(**kwargs)
     
@@ -180,7 +185,6 @@ Rules:
                 ]
             )
             
-            import json
             content = self.get_message_content(response)
             return json.loads(content)
         except Exception as e:

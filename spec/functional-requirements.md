@@ -31,7 +31,7 @@ def simulate_cash_flow_shock(new_recurring_expenses: list, new_recurring_income:
     pass
 ```
 
-The `@tool` decorator from `langchain-core` is used only to provide consistent tool schemas for the LLM. The agent's multi-turn orchestration loop is implemented directly in `src/falcon/agent.py`.
+The `@tool` decorator from `langchain-core` provides consistent tool interfaces for deterministic financial functions. Agent orchestration is implemented with LangGraph in `src/falcon/agent.py`: the LLM produces a structured plan, then the graph deterministically routes through baseline, simulation, and synthesis nodes.
 
 ## Synthesis UI/UX Requirements
 The response must state explicit mathematical truths upfront: Current Free Cash Flow, Adjusted Simulation Cash Flow, Net Leftover Liquid Margin.

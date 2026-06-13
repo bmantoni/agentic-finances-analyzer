@@ -45,7 +45,7 @@ pip install -e .
 
 This installs all dependencies (pandas, pydantic, click, langchain-core, openai) and makes the `falcon` command available.
 
-**Note on langchain-core:** `langchain-core` is used only to provide the `@tool` decorator for the deterministic Python functions exposed to the LLM (`get_historical_baseline`, `simulate_cash_flow_shock`). The agent itself uses a custom multi-turn tool-calling loop implemented in `src/falcon/agent.py`, not LangGraph or LangChain orchestration.
+**Note on orchestration:** deterministic financial functions are still wrapped with `langchain-core`'s `@tool` decorator. Agent mode uses LangGraph in `src/falcon/agent.py` to route a structured plan through baseline, simulation, and synthesis steps.
 
 For development (includes pytest, black, ruff, mypy):
 
@@ -166,11 +166,11 @@ Ask natural language questions:
 
 ```bash
 # Basic what-if question (uses extraction + template synthesis)
-falcon ask "What if I bought a house with a $3000 mortgage?"
+falcon ask 'What if I bought a house with a $3000 mortgage?'
 
 # Iterative scenarios (state persists between calls)
-falcon ask "And what if I rented out a room for $800?"
-falcon ask "What if the mortgage was only $2500 instead?"  # Updates existing mod
+falcon ask 'And what if I rented out a room for $800?'
+falcon ask 'What if the mortgage was only $2500 instead?'  # Updates existing mod
 
 # Start fresh
 falcon ask "What if I got a new car?" --fresh
@@ -181,13 +181,15 @@ falcon ask "How am I doing?" --local
 
 **Note:** `falcon ask` defaults to LLM mode if an API key is configured. Use `--local` for offline operation.
 
-### 3. Agent Mode (True Tool-Calling with LLM)
+**Shell quoting:** use single quotes around queries with dollar amounts. In shells like zsh and bash, double quotes still expand `$3000` as a shell variable before Falcon receives the query.
 
-The agent uses the configured LLM provider's function calling API to let the model decide which tools to call and how to chain them. The tool definitions are wrapped with `langchain-core`'s `@tool` decorator, but the multi-turn orchestration loop is implemented directly in `src/falcon/agent.py`. This handles complex multi-step scenarios:
+### 3. Agent Mode (LangGraph-Planned Tool Execution)
+
+The agent asks the configured LLM provider for a structured execution plan, then LangGraph routes that plan through deterministic tool nodes. This keeps model judgment in the planning and synthesis steps while code ensures every planned tool step runs before the final answer.
 
 ```bash
-# Complex multi-step scenario - LLM chains tools automatically
-falcon agent "What if I reduced home improvement to $200 per month and got a $1500 second mortgage?"
+# Complex multi-step scenario - planner selects tools, graph executes them
+falcon agent 'What if I reduced home improvement to $200 per month and got a $1500 second mortgage?'
 
 # The agent will:
 # 1. Call get_historical_baseline() to understand your current state
@@ -197,7 +199,7 @@ falcon agent "What if I reduced home improvement to $200 per month and got a $15
 # 3. Synthesize a contextual response with specific trade-offs
 
 # Another example: baseline + simulation
-falcon agent "How much free cash flow do I have, and can I afford a $3000 mortgage?"
+falcon agent 'How much free cash flow do I have, and can I afford a $3000 mortgage?'
 
 # The agent will:
 # 1. Call get_historical_baseline() first
@@ -206,9 +208,9 @@ falcon agent "How much free cash flow do I have, and can I afford a $3000 mortga
 ```
 
 **How it works:**
-- The agent sees your available tools (get_historical_baseline, simulate_cash_flow_shock)
-- It decides which to call based on your query
-- It can chain multiple tool calls (e.g., baseline → simulate → response)
+- The planner returns structured JSON describing whether baseline and/or simulation are required
+- LangGraph routes through the planned nodes (e.g., baseline → simulation → synthesis)
+- Tool execution is deterministic once the plan is created
 - It uses the actual tool results to generate advice with real numbers
 
 **Supported Providers:**

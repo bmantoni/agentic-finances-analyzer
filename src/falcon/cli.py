@@ -310,7 +310,10 @@ def agent(query: str, db_path: Path, local_mode: bool, verbose: bool):
             click.echo("-" * 60)
             for entry in falcon_agent.trace:
                 role = entry.get("role", "unknown")
-                if role == "tool_call":
+                if role == "plan":
+                    click.echo("Execution plan:")
+                    click.echo(json.dumps(entry["plan"], indent=2, default=str))
+                elif role == "tool_call":
                     click.echo(f"Tool called: {entry['name']}")
                     click.echo(f"Arguments: {entry['arguments']}")
                 elif role == "tool_result":
